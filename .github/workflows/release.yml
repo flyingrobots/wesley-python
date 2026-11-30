@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
+      sha: ${{ steps.sha.outputs.sha }}
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
@@ -59,6 +60,9 @@ jobs:
             echo "::error::${GITHUB_REF_NAME} ($tagged) is not an ancestor of origin/main"
             exit 1
           fi
+      - name: Record the gated commit
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # actions/setup-python has no Python 3.9 build for the current Ubuntu runner, so uv provides
       # both interpreters, as in checks.yml.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -131,7 +135,19 @@ jobs:
           egress-policy: audit
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
+      - name: Refuse a tag moved since the gate
+        env:
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          # The gate checked this commit. If the tag was moved after the gate, the artifact, the tag
+          # and the release would name different commits, so refuse before anything is uploaded.
+          now="$(git ls-remote origin "refs/tags/${GITHUB_REF_NAME}^{}" | cut -f1)"
+          if [ "$now" != "$SHA" ]; then
+            echo "::error::${GITHUB_REF_NAME} now points at '${now}', not the gated commit ${SHA}"
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
@@ -253,7 +269,19 @@ jobs:
           egress-policy: audit
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
+      - name: Refuse a tag moved since the gate
+        env:
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          # The gate checked this commit. If the tag was moved after the gate, the artifact, the tag
+          # and the release would name different commits, so refuse before anything is uploaded.
+          now="$(git ls-remote origin "refs/tags/${GITHUB_REF_NAME}^{}" | cut -f1)"
+          if [ "$now" != "$SHA" ]; then
+            echo "::error::${GITHUB_REF_NAME} now points at '${now}', not the gated commit ${SHA}"
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
